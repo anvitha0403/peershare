@@ -1,0 +1,83 @@
+package main
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"os/signal"
+	"time"
+
+	"github.com/anvitha0403/peershare/handlers"
+	"github.com/anvitha0403/peershare/middlewares"
+	"github.com/anvitha0403/peershare/repository"
+	"github.com/anvitha0403/peershare/utils/logger"
+)
+
+func main() {
+
+	db, err := repository.NewSqlLiteDB()
+	if err != nil {
+
+	}
+	err = db.Init()
+	logger.Init(true, "debug")
+
+	mux := http.NewServeMux()
+
+	// API routes
+	mux.HandleFunc("/health", handlers.HealthHandler)
+
+	// Apply middleware
+	handler := middlewares.RecoveryMiddleware(
+		middlewares.LoggingMiddleware(mux),
+	)
+
+	server := &http.Server{
+		Addr: ":8080",
+
+		Handler: handler,
+
+		// Production critical timeouts
+		ReadTimeout:       10 * time.Second,
+		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	// Start server
+	go func() {
+
+		logger.Info("Server running on :8000")
+
+		if err := server.ListenAndServe(); err != nil &&
+			err != http.ErrServerClosed {
+
+			logger.Fatal("server error: %v", err)
+		}
+	}()
+
+	// Graceful shutdown
+	stop := make(chan os.Signal, 1)
+
+	signal.Notify(
+		stop,
+		os.Interrupt,
+	)
+
+	<-stop
+
+	logger.Info("Shutting down server...")
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		10*time.Second,
+	)
+	defer cancel()
+
+	if err := server.Shutdown(ctx); err != nil {
+
+		logger.Error("Shutdown error: %v", err)
+	}
+
+	logger.Info("Server exited properly")
+}

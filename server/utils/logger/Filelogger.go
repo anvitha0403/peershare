@@ -47,11 +47,14 @@ func logf(level Level, label string, format string, args ...any) {
 	log.Printf("[%s] %s", label, fmt.Sprintf(format, args...))
 }
 
-func Debug(format string, args ...any)  { logf(DebugLevel, "DEBUG", format, args...) }
-func Info(format string, args ...any)   { logf(InfoLevel, "INFO", format, args...) }
-func Warn(format string, args ...any)   { logf(WarnLevel, "WARN", format, args...) }
-func Errorf(format string, args ...any) { logf(ErrorLevel, "ERROR", format, args...) }
-
+func Debug(format string, args ...any) { logf(DebugLevel, "DEBUG", format, args...) }
+func Info(format string, args ...any)  { logf(InfoLevel, "INFO", format, args...) }
+func Warn(format string, args ...any)  { logf(WarnLevel, "WARN", format, args...) }
+func Error(format string, args ...any) { logf(ErrorLevel, "ERROR", format, args...) }
+func Fatal(format string, args ...any) {
+	logf(ErrorLevel, "FATAL", format, args...)
+	os.Exit(1)
+}
 func Init(enabled bool, level string) error {
 
 	setLevel(level)
