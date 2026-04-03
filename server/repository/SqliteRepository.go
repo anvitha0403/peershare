@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/anvitha0403/peershare/model"
-	"github.com/anvitha0403/peershare/path"
+	"github.com/anvitha0403/peershare/utils/path"
 	"github.com/google/uuid"
 	_ "modernc.org/sqlite"
 )

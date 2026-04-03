@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/anvitha0403/peershare/repository"
+	"github.com/anvitha0403/peershare/utils/logger"
 )
 
 func main() {
@@ -12,6 +13,8 @@ func main() {
 		fmt.Println(err, "--------")
 	}
 	err = db.Init()
-	fmt.Println(err, "-----")
-	for {}
+	logger.Init(true, "debug")
+	logger.Info("logger integrated successfully")
+	for {
+	}
 }
