@@ -1,0 +1,28 @@
+package model
+
+import (
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type File struct {
+	ID        uuid.UUID  `json:"id"`
+	FolderID  *uuid.UUID `json:"folder_id,omitempty"`
+	Name      string     `json:"name"`
+	Path      string     `json:"path"`
+	Size      int64      `json:"size"`
+
+	Extension string     `json:"extension"`
+	MIMEType  string     `json:"mime_type"`
+	CreatedAt time.Time  `json:"created_at"`
+}
+
+func GetExtension(fileName string) string {
+	dot := strings.LastIndex(fileName, ".")
+	if dot == -1 {
+		return ""
+	}
+	return fileName[dot+1:]
+}
