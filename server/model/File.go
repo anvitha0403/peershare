@@ -9,11 +9,11 @@ import (
 
 type File struct {
 	ID        uuid.UUID  `json:"id"`
-	FolderID  *uuid.UUID `json:"folder_id,omitempty"`
+	FolderID  uuid.UUID `json:"folder_id"`
 	Name      string     `json:"name"`
 	Path      string     `json:"path"`
 	Size      int64      `json:"size"`
-
+	Pin       *string    `json:"pin,omitempty"`
 	Extension string     `json:"extension"`
 	MIMEType  string     `json:"mime_type"`
 	CreatedAt time.Time  `json:"created_at"`

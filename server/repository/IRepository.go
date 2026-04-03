@@ -6,6 +6,8 @@ import (
 )
 
 type Repository interface {
+	Init() error
+	Close() error
 	CreateFolder(folder *model.Folder) error
 	UpdateFolder(newFolder model.Folder, folderID uuid.UUID) error
 	GetFolderByNameAndParent(name string, parentID *uuid.UUID) (*model.Folder, error)
