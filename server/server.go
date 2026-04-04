@@ -44,6 +44,21 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
+	
+	// Static files
+	fs := http.FileServer(http.Dir("./static"))
+	mux.Handle("/static/", http.StripPrefix("/static/", fs))
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/download.html")
+	})
+	mux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/download.html")
+	})
+	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/login.html")
+	})
+
 	// Start server
 	go func() {
 

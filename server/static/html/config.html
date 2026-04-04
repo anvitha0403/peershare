@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PeerShare - Config</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+    <link rel="stylesheet" href="/static/css/style.css">
+    <style>
+        .config-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+        @media (max-width: 768px) { .config-grid { grid-template-columns: 1fr; } }
+        .toggle-switch { display: flex; align-items: center; gap: 8px; }
+        .alert { padding: 16px 20px; border-radius: 6px; margin-bottom: 24px; }
+        .alert-success { background: rgba(16, 185, 129, 0.1); border-left: 3px solid #10b981; color: #047857; }
+        .alert-error { background: rgba(239, 68, 68, 0.1); border-left: 3px solid #ef4444; color: #dc2626; }
+    </style>
+</head>
+<body style="background: #f9fafb;">
+    <header class="header">
+        <div class="header-container">
+            <div class="header-brand">
+                <i class="fas fa-folder-open"></i>
+                <h1>PeerShare</h1>
+            </div>
+            <nav class="header-nav">
+                <a href="/dashboard" class="btn-secondary">Dashboard</a>
+                <a href="/download" class="btn-secondary">Files</a>
+                <a href="/config" class="btn-secondary" style="background: #667eea; color: white;">Config</a>
+                <button id="logoutBtn" class="btn-danger">Logout</button>
+            </nav>
+        </div>
+    </header>
+
+    <div class="container">
+        <div class="page-header">
+            <h2>Server Config</h2>
+            <p class="page-description">Update PeerShare settings. Some changes require a restart.</p>
+        </div>
+
+        <div id="alert" class="alert hidden" style="display: none;">
+            <div id="alertContent"></div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <h3>Configuration</h3>
+                <i class="fas fa-sliders"></i>
+            </div>
+            <div class="card-body">
+                <form id="configForm">
+                    <div class="config-grid">
+                        <div class="form-group">
+                            <label for="port">Server Port</label>
+                            <input type="number" id="port" min="1" max="65535" required>
+                            <small class="form-help">Changing the port requires a restart.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="maxSize">Max Upload Size (MB)</label>
+                            <input type="number" id="maxSize" min="1" required>
+                            <small class="form-help">Applied on restart for multipart limits.</small>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="basePath">Storage Base Path</label>
+                        <input type="text" id="basePath" required>
+                        <small class="form-help">Ensure the directory exists and is writable.</small>
+                    </div>
+
+                    <div class="config-grid">
+                        <div class="form-group">
+                            <label style="font-weight: 600;">Authentication</label>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="authEnabled">
+                                <span>Enable login protection</span>
+                            </label>
+                            <small class="form-help">When disabled, admin pages are public.</small>
+                        </div>
+                        <div class="form-group">
+                            <label style="font-weight: 600;">Logging</label>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="loggingEnabled">
+                                <span>Enable logging</span>
+                            </label>
+                            <div class="form-group" style="margin-top: 12px; margin-bottom: 0;">
+                                <label for="loggingLevel">Logging Level</label>
+                                <select id="loggingLevel">
+                                    <option value="debug">debug</option>
+                                    <option value="info">info</option>
+                                    <option value="warn">warn</option>
+                                    <option value="error">error</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-footer">
+                        <button type="button" id="resetBtn" class="btn-secondary">Reset</button>
+                        <button type="submit" class="btn-primary">
+                            <i class="fas fa-floppy-disk"></i> Save Changes
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/config.js"></script>
+</body>
+</html>
