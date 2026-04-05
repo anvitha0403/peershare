@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -44,7 +45,14 @@ func logf(level Level, label string, format string, args ...any) {
 	if level < minLevel {
 		return
 	}
-	log.Printf("[%s] %s", label, fmt.Sprintf(format, args...))
+	_, file, line, ok := runtime.Caller(2)
+	if !ok {
+		file = "unknown"
+		line = 0
+	}
+	// Use only the base filename
+	file = filepath.Base(file)
+	log.Printf("[%s] %s:%d %s", label, file, line, fmt.Sprintf(format, args...))
 }
 
 func Debug(format string, args ...any) { logf(DebugLevel, "DEBUG", format, args...) }

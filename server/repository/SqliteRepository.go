@@ -13,7 +13,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-var RootFolderID = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+var RootFolderID = uuid.MustParse("00000000-0000-0000-0000-000000000000")
 
 type sqlLiteDb struct {
 	db *sql.DB
@@ -90,6 +90,7 @@ func (s *sqlLiteDb) createTables() error {
 	if err != nil {
 		return err
 	}
+	fmt.Println("Tables created or already exist")
 	rootPath, err := path.GetFilesPath()
 	rootPath += "Root"
 	if err != nil {
@@ -105,11 +106,9 @@ func (s *sqlLiteDb) createTables() error {
 }
 
 func NewSqlLiteDB() (*sqlLiteDb, error) {
-	dB, err := sql.Open("sqlite", "./../localDB")
-	if err != nil {
-		return nil, err
-	}
-	return &sqlLiteDb{db: dB}, nil
+	sqlLiteDb := &sqlLiteDb{}
+	sqlLiteDb.Init()
+	return sqlLiteDb, nil
 
 }
 
@@ -220,7 +219,7 @@ func (s *sqlLiteDb) GetFolder(folderId uuid.UUID) (*model.Folder, error) {
 	var folder model.Folder
 	var parentIDStr sql.NullString
 	var Pin sql.NullString
-
+	fmt.Println("Getting folder with ID:", folderId.String())
 	query := `SELECT id, name, path, pin, created_at, size, parent_id FROM folders WHERE id = ?`
 
 	err := s.db.QueryRow(query, folderId.String()).Scan(
@@ -304,6 +303,7 @@ func (s *sqlLiteDb) getFolderFiles(folderID uuid.UUID) ([]model.File, error) {
 	rows, err := s.db.Query(`
         SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at 
         FROM files WHERE folder_id = ?`, folderID.String())
+
 	if err != nil {
 		return nil, err
 	}
@@ -330,7 +330,7 @@ func (s *sqlLiteDb) getFolderFiles(folderID uuid.UUID) ([]model.File, error) {
 func (s *sqlLiteDb) CreateFile(file *model.File) error {
 	query := `
 		INSERT INTO files (id, folder_id, name, path, size, extension, mimetype, pin,  created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`
 
 	var pin interface{}
@@ -345,6 +345,18 @@ func (s *sqlLiteDb) CreateFile(file *model.File) error {
 		return err
 	}
 
+	fmt.Println(query,
+		file.ID.String(),
+		file.FolderID.String(),
+		file.Name,
+		file.Path,
+		file.Size,
+		file.Extension,
+		file.MIMEType,
+		pin,
+
+		file.CreatedAt,
+	)
 	_, err = tx.Exec(query,
 		file.ID.String(),
 		file.FolderID.String(),
@@ -447,7 +459,7 @@ func (s *sqlLiteDb) GetAllFiles() ([]model.File, error) {
 
 func (s *sqlLiteDb) GetRootFolders() ([]model.Folder, error) {
 	rows, err := s.db.Query(`SELECT id, name, path, pin, created_at, size FROM folders WHERE parent_id = ?`, RootFolderID)
-	if err != nil {
+	if err != nil && err!= sql.ErrNoRows {
 		return nil, err
 	}
 	defer rows.Close()
@@ -471,7 +483,7 @@ func (s *sqlLiteDb) GetRootFiles() ([]model.File, error) {
 	rows, err := s.db.Query(`
         SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at 
         FROM files WHERE folder_id = ?`, RootFolderID)
-	if err != nil {
+	if err != nil && err!= sql.ErrNoRows{
 		return nil, err
 	}
 	defer rows.Close()
@@ -508,7 +520,7 @@ func (s *sqlLiteDb) GetRoot() (*model.Folder, error) {
 	rootID := RootFolderID
 
 	var rootPath string
-	err = s.db.QueryRow(`SELECT path FROM folders WHERE id = ?`, RootFolderID).Scan(&rootPath)
+	err = s.db.QueryRow(`SELECT path FROM folders WHERE id = ?`, RootFolderID.String()).Scan(&rootPath)
 	if err != nil {
 		return nil, err
 	}

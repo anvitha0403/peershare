@@ -232,6 +232,7 @@ async function traverseEntry(entry, prefix) {
 }
 
 async function loadFiles(folderId = null, pin = '') {
+    console.log("Loading files for folderId:", folderId, "with pin:", pin);
     const table = document.getElementById('tableOfContent');
     const loading = document.getElementById('loading');
     const emptyState = document.getElementById('emptyState');

@@ -51,10 +51,26 @@ func (s *Service) DeleteFiles(files []model.File) error {
 	}
 	return nil
 }
+func (s *Service) DeleteFileFromDB(fileID uuid.UUID) error {
+
+	err := s.repository.DeleteFile(fileID)
+	if err != nil {
+		return err
+	}
+	return nil
+
+}
 
 func getMaxUploadSize() int64 {
 
 	return 10 * 1024 * 1024 * 1024
+}
+func (s *Service) GetRootFiles() ([]model.File, error) {
+	files, err := s.repository.GetRootFiles()
+	if err != nil {
+		return nil, fmt.Errorf("error loading root files:%v", err)
+	}
+	return files, nil
 }
 
 
@@ -66,7 +82,6 @@ func (s *Service) SaveUploadedFile(file *multipart.FileHeader, dstPath string) e
 func (s *Service) SaveFile(filename string, diskPath string, pinCode string, folderID uuid.UUID) error {
 	return s.saveFileMetadata(filename, diskPath, pinCode, folderID, getMaxUploadSize())
 }
-
 
 func (s *Service) SaveUploadedFileAndCreateRecord(fileHeader *multipart.FileHeader, diskPath string, pinCode string, folderID uuid.UUID, displayName string) error {
 	maxSize := getMaxUploadSize()

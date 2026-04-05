@@ -10,6 +10,7 @@ import (
 	"github.com/anvitha0403/peershare/handlers"
 	"github.com/anvitha0403/peershare/middlewares"
 	"github.com/anvitha0403/peershare/repository"
+	"github.com/anvitha0403/peershare/services"
 	"github.com/anvitha0403/peershare/utils/logger"
 )
 
@@ -19,9 +20,10 @@ func main() {
 	if err != nil {
 
 	}
-	err = db.Init()
+
 	logger.Init(true, "debug")
 
+	handlers1 := handlers.NewHandlers(services.NewService(db))
 	mux := http.NewServeMux()
 
 	// API routes
@@ -44,20 +46,37 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	
-	// Static files
-	fs := http.FileServer(http.Dir("./static"))
-	mux.Handle("/static/", http.StripPrefix("/static/", fs))
+	// // // Static files
+	// fs := http.FileServer(http.Dir("./static"))
 
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/html/download.html")
-	})
+	// In development: use local disk for "live" updates
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
+	// // mux.Handle("/static/", http.StripPrefix("/static/", fs))
+
+	// mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	// 	http.ServeFile(w, r, "./static/html/download.html")
+	// })
 	mux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./static/html/download.html")
 	})
-	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/html/login.html")
+	// mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
+	// 	http.ServeFile(w, r, "./static/html/login.html")
+	// })
+
+	mux.HandleFunc("/dashboard", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/dashboard.html")
 	})
+
+	// 2. Action Handlers
+	mux.HandleFunc("POST /upload", handlers1.UploadHandler)
+
+	// 3. Path Parameters (Go 1.22+ syntax)
+	mux.HandleFunc("DELETE /delete/file/{id}", (handlers1.DeleteFileHandler))
+	mux.HandleFunc("GET /download/{id}", (handlers1.DownloadFileHandler))
+	mux.HandleFunc("GET /download-folder/{id}", (handlers1.DownloadFolderHandler))
+	mux.HandleFunc("DELETE /delete/folder/{id}", handlers1.DeleteFolderHandler)
+	mux.HandleFunc("GET /rootfilesandfolders", handlers1.GetRootFilesAndFoldersHandler)
+	mux.HandleFunc("GET /folder/content/{id}", handlers1.GetFolderHandler)
 
 	// Start server
 	go func() {

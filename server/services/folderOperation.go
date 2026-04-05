@@ -2,6 +2,7 @@ package services
 
 import (
 	"archive/zip"
+	"bytes"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -29,6 +30,22 @@ func (s *Service) DeleteFolder(folderID uuid.UUID) error {
 	s.repository.DeleteFolder(folderID)
 	return nil
 
+}
+
+func (s *Service) GetFolder(folderID uuid.UUID) (*model.Folder, error) {
+	folder, err := s.repository.GetFolder(folderID)
+	if err != nil {
+		return nil, fmt.Errorf("error loading folder:%v", err)
+	}
+	return folder, nil
+}
+
+func (s *Service) GetRoot() (*model.Folder, error) {
+	rootFolder, err := s.repository.GetRoot()
+	if err != nil {
+		return nil, fmt.Errorf("error loading root folder:%v", err)
+	}
+	return rootFolder, nil
 }
 
 func (s *Service) GetFolderContentByID(folderID uuid.UUID) ([]model.File, []model.Folder, error) {
@@ -98,6 +115,7 @@ func (s *Service) SaveFolder(files []*multipart.FileHeader, pathsList []string, 
 		basePath = parentFolder.Path
 	} else {
 		// No parent folder specified, use the Root folder path
+		fmt.Print(12233)
 		rootFolder, err := s.repository.GetRoot()
 		if err != nil {
 			return fmt.Errorf("could not get root folder: %w", err)
@@ -207,29 +225,46 @@ func (s *Service) SaveFolder(files []*multipart.FileHeader, pathsList []string, 
 	return nil
 }
 
-func (s *Service) CreateFolderZip(folder *model.Folder, basePath string, responseWriter http.ResponseWriter) error {
+func (s *Service) BuildFolderZipBuffer(folder *model.Folder, basePath string) (*bytes.Buffer, error) {
+	logger.Debugf("Building zip buffer for folder: %s, files: %d, subfolders: %d", folder.Name, len(folder.Files), len(folder.SubFolder))
+	buf := &bytes.Buffer{}
+	zipWriter := zip.NewWriter(buf)
 
-	zipWriter := zip.NewWriter(responseWriter)
-	defer zipWriter.Close()
+	if err := s.addFolderToZip(folder, basePath, zipWriter); err != nil {
+		zipWriter.Close()
+		return nil, err
+	}
 
+	// Close the zip writer to finalize and flush all data
+	if err := zipWriter.Close(); err != nil {
+		return nil, fmt.Errorf("error closing zip: %v", err)
+	}
+
+	logger.Debugf("Zip buffer created successfully, size: %d bytes", buf.Len())
+	return buf, nil
+}
+
+func (s *Service) addFolderToZip(folder *model.Folder, basePath string, zipWriter *zip.Writer) error {
 	for _, file := range folder.Files {
-
 		srcFile, err := os.Open(file.Path)
 		if err != nil {
 			logger.Errorf("Failed to open file %s: %v", file.Path, err)
+			srcFile.Close()
 			continue
 		}
-		defer srcFile.Close()
 
-		zipPath := filepath.Join(basePath, file.Name)
+		zipPath := filepath.ToSlash(filepath.Join(basePath, file.Name))
 		zipFile, err := zipWriter.Create(zipPath)
 		if err != nil {
+			srcFile.Close()
 			return err
 		}
 
 		if _, err := io.Copy(zipFile, srcFile); err != nil {
+			srcFile.Close()
 			return err
 		}
+		srcFile.Close()
 	}
 
 	for _, subFolder := range folder.SubFolder {
@@ -239,10 +274,23 @@ func (s *Service) CreateFolderZip(folder *model.Folder, basePath string, respons
 			continue
 		}
 
-		newBasePath := filepath.Join(basePath, subFolder.Name)
-		if err := s.CreateFolderZip(fullSubFolder, newBasePath, responseWriter); err != nil {
+		newBasePath := filepath.ToSlash(filepath.Join(basePath, subFolder.Name))
+		if err := s.addFolderToZip(fullSubFolder, newBasePath, zipWriter); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+func (s *Service) CreateFolderZip(folder *model.Folder, basePath string, responseWriter http.ResponseWriter) error {
+	zipBuf, err := s.BuildFolderZipBuffer(folder, basePath)
+	if err != nil {
+		return fmt.Errorf("error creating zip: %v", err)
+	}
+
+	if _, err := zipBuf.WriteTo(responseWriter); err != nil {
+		return fmt.Errorf("error writing zip to response: %v", err)
+	}
+
 	return nil
 }
