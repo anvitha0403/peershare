@@ -45,7 +45,7 @@ function setupEventListeners() {
 
   // Handle Escape key to close modal
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && pinModal.classList.contains("show")) {
+    if (e.key === "Escape" && pinModal.classList.contains("active")) {
       hideModal();
     }
   });
@@ -74,7 +74,7 @@ async function loadFiles(folderId = null, pin = "") {
     if (pin) {
       folderNav.cacheFolderPin(targetId, pin);
     }
-console.log("Fetched data:", data);
+    console.log("Fetched data:", data);
     showLoading(false);
 
     const allItems = [...(data.folders || []), ...(data.files || [])];
@@ -141,8 +141,10 @@ function updateTable(data, isRoot) {
             <td><span class="file-size">${formatFileSize(folder.size)}</span></td>
             <td>Folder</td>
             <td>
-                <button class="download-cell share-btn" data-url="${folderLink}" type="button">Share</button>
-                <button class="download-cell download-btn" type="button">Download</button>
+                <div class="action-buttons">
+                    <button class="btn-secondary share-btn" data-url="${folderLink}" type="button">Share</button>
+                    <button class="btn-primary download-btn" type="button">Download</button>
+                </div>
             </td>
         `;
 
@@ -152,7 +154,7 @@ function updateTable(data, isRoot) {
     });
 
     row.onclick = (e) => {
-      if (!e.target.closest(".download-cell")) {
+      if (!e.target.closest(".action-buttons")) {
         handleFolderNavigation(
           folder.id,
           folder.name || "",
@@ -176,8 +178,10 @@ function updateTable(data, isRoot) {
             <td><span class="file-size">${formatFileSize(file.size)}</span></td>
             <td>${file.extension || "file"}</td>
             <td>
-                <button class="download-cell share-btn" data-url="${fileLink}" type="button">Share</button>
-                <button class="download-cell download-btn" type="button">Download</button>
+                <div class="action-buttons">
+                    <button class="btn-secondary share-btn" data-url="${fileLink}" type="button">Share</button>
+                    <button class="btn-primary download-btn" type="button">Download</button>
+                </div>
             </td>
         `;
     row
@@ -368,7 +372,7 @@ function handlePinSubmit() {
 // Show PIN modal
 function showModal(actionType = "file") {
   updatePinModalCopy(actionType);
-  pinModal.classList.add("show");
+  pinModal.classList.add("active");
   pinInput.focus();
   document.body.style.overflow = "hidden"; // Prevent background scrolling
 }
@@ -398,7 +402,7 @@ function updatePinModalCopy(actionType) {
 
 // Hide PIN modal
 function hideModal() {
-  pinModal.classList.remove("show");
+  pinModal.classList.remove("active");
   pinInput.value = "";
   pendingPinAction = null;
   document.body.style.overflow = ""; // Restore scrolling
@@ -407,14 +411,18 @@ function hideModal() {
 // Handle refresh button
 async function handleRefresh() {
   refreshButton.disabled = true;
-  const refreshIcon = refreshButton.querySelector(".refresh-icon");
-  refreshIcon.style.animation = "spin 1s linear infinite";
+  const refreshIcon = refreshButton.querySelector("i");
+  if (refreshIcon) {
+    refreshIcon.style.animation = "spin 1s linear infinite";
+  }
 
   await loadFiles(folderNav.getCurrentFolderID());
 
   setTimeout(() => {
     refreshButton.disabled = false;
-    refreshIcon.style.animation = "";
+    if (refreshIcon) {
+      refreshIcon.style.animation = "";
+    }
   }, 500); // Small delay to show the animation
 }
 

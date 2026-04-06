@@ -53,9 +53,9 @@ func main() {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
 	// // mux.Handle("/static/", http.StripPrefix("/static/", fs))
 
-	// mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-	// 	http.ServeFile(w, r, "./static/html/download.html")
-	// })
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/download.html")
+	})
 	mux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./static/html/download.html")
 	})
@@ -80,15 +80,26 @@ func main() {
 
 	// Start server
 	go func() {
+		certFile := os.Getenv("TLS_CERT_FILE")
+		keyFile := os.Getenv("TLS_KEY_FILE")
+		if certFile != "" && keyFile != "" {
+			server.Addr = ":8443"
+			logger.Info("HTTPS enabled using TLS certificate on %s", server.Addr)
+			if err := server.ListenAndServeTLS(certFile, keyFile); err != nil && err != http.ErrServerClosed {
+				logger.Fatal("server error: %v", err)
+			}
+			return
+		}
 
-		logger.Info("Server running on :8000")
-
-		if err := server.ListenAndServe(); err != nil &&
-			err != http.ErrServerClosed {
-
+		logger.Info("Server running on %s", server.Addr)
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			logger.Fatal("server error: %v", err)
 		}
 	}()
+
+	if err != nil && err != http.ErrServerClosed {
+		logger.Fatal("server error: %v", err)
+	}
 
 	// Graceful shutdown
 	stop := make(chan os.Signal, 1)

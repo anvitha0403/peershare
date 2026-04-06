@@ -189,7 +189,7 @@ header {
    Buttons
    ============================================ */
 
-button, .btn, a.btn, input[type="button"], input[type="submit"] {
+button, .btn, a.btn, input[type="button"], input[type="submit"], .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -222,6 +222,8 @@ button, .btn, a.btn, input[type="button"], input[type="submit"] {
 
 .btn-secondary, button.secondary {
     background: var(--gray-200);
+    padding: var(--space-md) var(--space-lg);
+
     color: var(--gray-900);
     box-shadow: var(--shadow-sm);
 }
@@ -229,6 +231,11 @@ button, .btn, a.btn, input[type="button"], input[type="submit"] {
 .btn-secondary:hover, button.secondary:hover {
     background: var(--gray-300);
     box-shadow: var(--shadow);
+}
+
+.btn-secondary.active, .btn-secondary.active:hover {
+    background: var(--primary);
+    color: white;
 }
 
 .btn-danger, button.danger {
@@ -253,9 +260,178 @@ button, .btn, a.btn, input[type="button"], input[type="submit"] {
     box-shadow: var(--shadow);
 }
 
+.share-btn,
+.download-btn {
+    min-width: 110px;
+}
+
+.action-buttons {
+    display: flex;
+    gap: var(--space-sm);
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.action-buttons button,
+.action-buttons .btn-link {
+    white-space: nowrap;
+    padding: 10px 14px;
+    min-width: 80px;
+}
+
+.name-stack {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.name-text {
+    display: inline-block;
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.file-size {
+    color: var(--gray-600);
+    font-size: 0.95rem;
+}
+
+.folder-row.back-row td {
+    background: var(--gray-100);
+    color: var(--gray-700);
+    font-weight: 600;
+}
+
+.folder-row.back-row:hover td {
+    background: var(--gray-200);
+}
+
+.download-cell {
+    display: inline-block;
+}
+
+.btn-secondary.share-btn {
+    background: var(--gray-100);
+    color: var(--gray-900);
+}
+
+.btn-secondary.share-btn:hover {
+    background: var(--gray-200);
+}
+
+.btn-primary.download-btn {
+    background: var(--primary);
+    color: white;
+}
+
+.btn-primary.download-btn:hover {
+    background: var(--primary-dark);
+}
+
+.btn-secondary.download-btn {
+    background: var(--gray-200);
+}
+
+.btn-secondary.download-btn:hover {
+    background: var(--gray-300);
+}
+
+.btn-secondary.share-btn,
+.btn-primary.download-btn {
+    border-radius: 6px;
+}
+
+.btn-secondary.active, .btn-secondary.active:hover {
+    background: var(--primary);
+    color: white;
+}
+
+.btn-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    background: transparent;
+    color: var(--primary);
+    border: 1px solid var(--primary);
+    padding: 10px 14px;
+    font-size: var(--font-size-base);
+    box-shadow: none;
+    border-radius: 6px;
+}
+
+.btn-link:hover {
+    background: rgba(79, 70, 229, 0.08);
+    color: var(--primary);
+}
+
+.btn-link.primary,
+.btn-link.primary:hover {
+    background: var(--primary);
+    color: white;
+    border-color: transparent;
+}
+
+.btn-link.delete {
+    color: var(--danger);
+    border-color: var(--danger);
+}
+
+.btn-link.delete:hover {
+    background: rgba(239, 68, 68, 0.1);
+    color: var(--danger);
+}
+
+.btn-link.delete:active {
+    background: rgba(239, 68, 68, 0.2);
+}
+
 button:disabled, .btn:disabled, input:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+}
+
+.retro-input {
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--gray-200);
+    border-radius: 6px;
+    font-size: 15px;
+    background: white;
+    color: var(--gray-900);
+}
+
+.retro-btn {
+    padding: 8px 16px;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.2s ease;
+}
+
+.retro-btn.secondary {
+    background: var(--gray-200);
+    color: var(--gray-900);
+    border: 1px solid var(--gray-300);
+}
+
+.retro-btn.secondary:hover {
+    background: var(--gray-300);
+}
+
+.retro-btn.primary {
+    background: var(--primary);
+    color: white;
+}
+
+.retro-btn.primary:hover {
+    background: var(--primary-dark);
 }
 
 /* ============================================
@@ -406,7 +582,9 @@ tbody tr:last-child td {
 
 .action-buttons {
     display: flex;
+    /* margin-left: .5px; */
     gap: var(--space-sm);
+    flex-wrap: wrap;
 }
 
 /* ============================================

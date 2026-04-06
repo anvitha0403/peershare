@@ -1,14 +1,15 @@
-<html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>PeerShareShit - Files</title>
+    <title>PeerShare - Files</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <link rel="stylesheet" href="/static/css/style.css">
+        <!-- <link rel="stylesheet" href="/static/css/download.css"> -->
 </head>
 <body style="background: #f9fafb;">
     <header class="header">
@@ -19,7 +20,7 @@
             </div>
             <nav class="header-nav">
                 <a href="/dashboard" class="btn-secondary">Dashboard</a>
-                <a href="/download" class="btn-secondary" style="background: #667eea; color: white;">Files</a>
+                <a href="/download" class="btn-secondary active">Files</a>
             </nav>
         </div>
     </header>
@@ -37,16 +38,18 @@
                     <i class="fas fa-rotate"></i> Refresh
                 </button>
             </div>
-            <div style="overflow-x: auto;">
-                <table id="tableOfContent" style="width: 100%; border-collapse: collapse;">
-                    <!-- Table populated by JavaScript -->
-                </table>
-                <div id="loading" style="padding: 40px; text-align: center; color: #6b7280;">
-                    <div style="width: 40px; height: 40px; border: 4px solid #e5e7eb; border-top-color: #667eea; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 16px;"></div>
+            <div class="card-body">
+                <div class="table-wrapper">
+                    <table id="tableOfContent">
+                        <!-- Table populated by JavaScript -->
+                    </table>
+                </div>
+                <div id="loading" class="loading" style="display: none;">
+                    <div class="loading-spinner"></div>
                     <p>Loading files...</p>
                 </div>
-                <div id="emptyState" style="display: none; text-align: center; padding: 40px; color: #6b7280;">
-                    <div style="font-size: 48px; margin-bottom: 16px; color: #d1d5db;"><i class="fas fa-file"></i></div>
+                <div id="emptyState" class="empty-state">
+                    <div class="empty-icon"><i class="fas fa-file"></i></div>
                     <h3>No files available</h3>
                     <p>There are currently no files shared on this instance.</p>
                 </div>
@@ -59,27 +62,18 @@
         <div class="modal-content">
             <div class="modal-header">
                 <h3 id="pinModalTitle">Enter PIN</h3>
-                <button class="modal-close" id="closeModal" style="background: none; border: none; font-size: 24px; cursor: pointer; color: #6b7280;">×</button>
+                <button class="modal-close" id="closeModal">×</button>
             </div>
             <div class="modal-body">
                 <p id="pinModalDescription">This item is protected. Please enter the PIN:</p>
-                <input type="password" id="pinInput" placeholder="Enter PIN" maxlength="10" style="width: 100%; padding: 12px 16px; border: 1px solid #e5e7eb; border-radius: 6px; margin-top: 12px; font-size: 15px;">
-                <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px;">
+                <input type="password" id="pinInput" class="retro-input" placeholder="Enter PIN" maxlength="10">
+                <div class="action-buttons" style="justify-content: flex-end; margin-top: 16px;">
                     <button id="cancelPin" class="btn-secondary">Cancel</button>
                     <button id="submitPin" class="btn-primary">Download</button>
                 </div>
             </div>
         </div>
     </div>
-
-    <style>
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0, 0, 0, 0.5); z-index: 1000; align-items: center; justify-content: center; }
-        .modal.active { display: flex; }
-        .modal-content { background: white; border-radius: 8px; max-width: 500px; width: 90%; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); }
-        .modal-header { padding: 20px; border-bottom: 1px solid #e5e7eb; display: flex; justify-content: space-between; align-items: center; }
-        .modal-body { padding: 20px; }
-    </style>
 
     <script src="/static/js/folder_navigation.js"></script>
     <script src="/static/js/qrcode.vendor.js"></script>
