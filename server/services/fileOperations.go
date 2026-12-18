@@ -11,16 +11,20 @@ import (
 
 	"github.com/anvitha0403/peershare/model"
 	"github.com/anvitha0403/peershare/repository"
+	"github.com/anvitha0403/peershare/storage"
 	"github.com/anvitha0403/peershare/utils/logger"
 	"github.com/google/uuid"
 )
 
 type Service struct {
 	repository repository.Repository
+	// store is nil in local mode; when set, file bytes live in object storage.
+	store storage.ObjectStore
 }
 
-func NewService(repo repository.Repository) *Service {
-	return &Service{repository: repo}
+// NewService builds the service. Pass a nil store for local mode.
+func NewService(repo repository.Repository, store storage.ObjectStore) *Service {
+	return &Service{repository: repo, store: store}
 }
 func (s *Service) GetAllFiles() []model.File {
 	files, err := s.repository.GetAllFiles()

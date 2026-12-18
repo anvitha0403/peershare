@@ -2,28 +2,66 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+
+	"github.com/joho/godotenv"
 	"github.com/anvitha0403/peershare/handlers"
 	"github.com/anvitha0403/peershare/middlewares"
 	"github.com/anvitha0403/peershare/repository"
 	"github.com/anvitha0403/peershare/services"
+	"github.com/anvitha0403/peershare/storage"
 	"github.com/anvitha0403/peershare/utils/logger"
 )
 
+// newObjectStore returns the S3 store when PEERSHARE_MODE=cloud, or nil for local disk storage.
+func newObjectStore() (storage.ObjectStore, error) {
+	switch mode := strings.ToLower(strings.TrimSpace(os.Getenv("PEERSHARE_MODE"))); mode {
+	case "", "local":
+		logger.Info("storage mode: local")
+		return nil, nil
+	case "cloud":
+		bucket := strings.TrimSpace(os.Getenv("PEERSHARE_S3_BUCKET"))
+		if bucket == "" {
+			return nil, errors.New("PEERSHARE_S3_BUCKET must be set in cloud mode")
+		}
+		cfg, err := awsconfig.LoadDefaultConfig(context.Background())
+		if err != nil {
+			return nil, fmt.Errorf("load aws config: %w", err)
+		}
+		logger.Info("storage mode: cloud (bucket %s)", bucket)
+		return storage.NewS3Store(s3.NewFromConfig(cfg), bucket), nil
+	default:
+		return nil, fmt.Errorf("unknown PEERSHARE_MODE %q (expected local or cloud)", mode)
+	}
+}
+
 func main() {
+	logger.Init(true, "debug")
+
+err := godotenv.Load()
+	if err != nil {
+		logger.Fatal("Error loading .env file:%v", err)
+	}
+	store, err := newObjectStore()
+	if err != nil {
+		logger.Fatal("storage setup failed: %v", err)
+	}
 
 	db, err := repository.NewSqlLiteDB()
 	if err != nil {
-
+		logger.Fatal("database setup failed: %v", err)
 	}
 
-	logger.Init(true, "debug")
-
-	handlers1 := handlers.NewHandlers(services.NewService(db))
+	handlers1 := handlers.NewHandlers(services.NewService(db, store))
 	mux := http.NewServeMux()
 
 	// API routes
@@ -69,6 +107,9 @@ func main() {
 
 	// 2. Action Handlers
 	mux.HandleFunc("POST /upload", handlers1.UploadHandler)
+	mux.HandleFunc("POST /upload/presign", handlers1.PresignUploadHandler)
+	mux.HandleFunc("POST /upload/confirm/{id}", handlers1.ConfirmUploadHandler)
+	mux.HandleFunc("GET /api/mode", handlers1.ModeHandler)
 
 	// 3. Path Parameters (Go 1.22+ syntax)
 	mux.HandleFunc("DELETE /delete/file/{id}", (handlers1.DeleteFileHandler))

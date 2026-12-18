@@ -534,6 +534,69 @@ function analyzeFileInput(fileList) {
   };
 }
 
+let serverModePromise = null;
+
+function getServerMode() {
+  if (!serverModePromise) {
+    serverModePromise = fetch("/api/mode")
+      .then((response) => (response.ok ? response.json() : { mode: "local" }))
+      .then((data) => data.mode || "local")
+      .catch(() => "local");
+  }
+  return serverModePromise;
+}
+
+async function uploadViaPresignedUrls(descriptor, { parentId, pin, displayName }) {
+  const contentTypeOf = (entry) => entry.file.type || "application/octet-stream";
+
+  const files = descriptor.entries.map((entry) => ({
+    ...(entry.relativePath
+      ? { path: entry.relativePath }
+      : { name: entry.file.name }),
+    size: entry.size,
+    content_type: contentTypeOf(entry),
+  }));
+
+  const presignResponse = await fetch("/upload/presign", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      ...(parentId ? { parent_id: parentId } : {}),
+      pin_code: pin,
+      display_name: displayName,
+      type: descriptor.type,
+      files,
+    }),
+  });
+  if (!presignResponse.ok) {
+    throw new Error(await presignResponse.text());
+  }
+  const { files: targets } = await presignResponse.json();
+
+  for (let i = 0; i < descriptor.entries.length; i++) {
+    const entry = descriptor.entries[i];
+    const target = targets[i];
+
+    const putResponse = await fetch(target.upload_url, {
+      method: "PUT",
+      headers: { "Content-Type": contentTypeOf(entry) },
+      body: entry.file,
+    });
+    if (!putResponse.ok) {
+      throw new Error(
+        `Storage upload failed for ${entry.file.name} (${putResponse.status})`,
+      );
+    }
+
+    const confirmResponse = await fetch(`/upload/confirm/${target.file_id}`, {
+      method: "POST",
+    });
+    if (!confirmResponse.ok) {
+      throw new Error(await confirmResponse.text());
+    }
+  }
+}
+
 async function handleUpload(e) {
   e.preventDefault();
 
@@ -576,6 +639,14 @@ async function handleUpload(e) {
     }
   }
 
+  const mode = await getServerMode();
+  const parentId = folderNav.getCurrentFolderID();
+  const displayName =
+    (descriptor.type === "file" || descriptor.type === "folder") &&
+    fileNameInput?.value
+      ? fileNameInput.value.trim()
+      : "";
+
   // UI Loading State
   submitBtn.disabled = true;
   const btnText = submitBtn.querySelector(".btn-text");
@@ -599,31 +670,39 @@ async function handleUpload(e) {
     }
     console.log("========================");
 
-    const response = await fetch("/upload", {
-      method: "POST",
-      body: formData,
-    });
-
-    if (response.ok) {
-      showToast("Upload successful!", "success");
-
-      // Clear inputs and re-enable both
-      fileInput.value = "";
-      folderInput.value = "";
-      pinInput.value = "";
-      if (fileNameInput) fileNameInput.value = "";
-      currentUploadDescriptor = null;
-      setDropzoneStatus(dropText, dropzone, null);
-
-      // Re-enable both inputs
-      fileInput.disabled = false;
-      folderInput.disabled = false;
-
-      loadFiles(folderNav.getCurrentFolderID()); // Refresh current folder
+    if (mode === "cloud") {
+      await uploadViaPresignedUrls(descriptor, {
+        parentId:
+          parentId && parentId !== folderNav.ROOT_ID ? parentId : null,
+        pin: pinInput.value || "",
+        displayName,
+      });
     } else {
-      const msg = await response.text();
-      throw new Error(msg);
+      const response = await fetch("/upload", {
+        method: "POST",
+        body: formData,
+      });
+      if (!response.ok) {
+        const msg = await response.text();
+        throw new Error(msg);
+      }
     }
+
+    showToast("Upload successful!", "success");
+
+    // Clear inputs and re-enable both
+    fileInput.value = "";
+    folderInput.value = "";
+    pinInput.value = "";
+    if (fileNameInput) fileNameInput.value = "";
+    currentUploadDescriptor = null;
+    setDropzoneStatus(dropText, dropzone, null);
+
+    // Re-enable both inputs
+    fileInput.disabled = false;
+    folderInput.disabled = false;
+
+    loadFiles(folderNav.getCurrentFolderID()); // Refresh current folder
   } catch (error) {
     showToast("Upload failed: " + error.message, "error");
   } finally {

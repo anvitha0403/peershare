@@ -10,6 +10,7 @@ import (
 	"github.com/anvitha0403/peershare/repository"
 	"github.com/anvitha0403/peershare/utils/logger"
 	"github.com/anvitha0403/peershare/utils/path"
+	"github.com/anvitha0403/peershare/utils/response"
 	"github.com/anvitha0403/peershare/utils/security"
 	"github.com/google/uuid"
 )
@@ -68,6 +69,11 @@ func (h *Handlers) parseUploadForm(r *http.Request) (dto.UploadRequestBody, stri
 }
 
 func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
+	if h.services.IsCloud() {
+		response.ApplicationJsonError(w, http.StatusBadRequest, "in cloud mode, use POST /upload/presign and then PUT the bytes to the returned URL")
+		return
+	}
+
 	requestBody, basePath, err := h.parseUploadForm(r)
 	if err != nil {
 		logger.Warn("upload parse error: %v", err)
@@ -114,7 +120,6 @@ func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
 		if requestBody.ParentFolderID == nil {
 			requestBody.ParentFolderID = &repository.RootFolderID
 		}
-		fmt.Println("@@@", requestBody.FileHeaders, pathsList, requestBody.ParentFolderID, requestBody.Pin, requestBody.DisplayName)
 		if err := h.services.SaveFolder(requestBody.FileHeaders, pathsList, requestBody.ParentFolderID, requestBody.Pin, requestBody.DisplayName); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprintf(w, "Failed to upload folder: %v", err)

@@ -15,6 +15,8 @@ type Repository interface {
 	DeleteFolder(folderId uuid.UUID) error
 	GetSubFolders(parentID uuid.UUID) ([]model.Folder, error)
 	CreateFile(file *model.File) error
+	CreatePendingFile(file *model.File) error
+	MarkFileUploaded(fileId uuid.UUID, size int64) error
 	GetFile(fileId uuid.UUID) (*model.File, error)
 	DeleteFile(fileId uuid.UUID) error
 	GetAllFiles() ([]model.File, error)

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/anvitha0403/peershare/model"
 	"github.com/anvitha0403/peershare/services"
 	"github.com/anvitha0403/peershare/utils/logger"
 	"github.com/anvitha0403/peershare/utils/response"
@@ -54,6 +55,22 @@ func (h Handlers) DownloadFileHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.Info("Sent %s with size of %d", file.Name, file.Size)
+
+	if h.services.IsCloud() {
+		if file.Status != model.FileStatusUploaded {
+			response.ApplicationJsonError(w, http.StatusNotFound, "File not found")
+			return
+		}
+		downloadURL, err := h.services.PresignDownloadURL(r.Context(), file)
+		if err != nil {
+			logger.Error("could not presign download for %s: %v", file.ID, err)
+			response.ApplicationJsonError(w, http.StatusInternalServerError, "Could not create download link")
+			return
+		}
+		http.Redirect(w, r, downloadURL, http.StatusFound)
+		return
+	}
+
 	// 1. Set the header to force a download with a specific name
 	w.Header().Set("Content-Disposition", "attachment; filename="+file.Name)
 	w.Header().Set("Content-Type", "application/octet-stream")
@@ -77,7 +94,11 @@ func (h *Handlers) DeleteFileHandler(w http.ResponseWriter, r *http.Request) {
 		response.ApplicationJsonError(w, http.StatusNotFound, "File not found")
 		return
 	}
-	err = os.Remove(file.Path)
+	if h.services.IsCloud() {
+		err = h.services.RemoveStoredFile(r.Context(), file)
+	} else {
+		err = os.Remove(file.Path)
+	}
 	if err != nil {
 		logger.Error("Error deleting file:%v", err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, "Error deleting file")

@@ -3,6 +3,7 @@ package services
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -23,13 +24,14 @@ func (s *Service) DeleteFolder(folderID uuid.UUID) error {
 	if err != nil {
 		return fmt.Errorf("error loading error:%v", err)
 	}
-	err = os.RemoveAll(folder.Path)
-	if err != nil {
+	if s.IsCloud() {
+		if err := s.removeStoredFolder(context.Background(), folder); err != nil {
+			return err
+		}
+	} else if err := os.RemoveAll(folder.Path); err != nil {
 		return err
 	}
-	s.repository.DeleteFolder(folderID)
-	return nil
-
+	return s.repository.DeleteFolder(folderID)
 }
 
 func (s *Service) GetFolder(folderID uuid.UUID) (*model.Folder, error) {
@@ -58,17 +60,13 @@ func (s *Service) GetFolderContentByID(folderID uuid.UUID) ([]model.File, []mode
 	return files, subFolders, nil
 }
 
-func (s *Service) resolveRootFolderName(files []*multipart.FileHeader, pathsList []string, displayName string, parentFolderID *uuid.UUID) string {
+func (s *Service) resolveRootFolderName(relPaths []string, displayName string, parentFolderID *uuid.UUID) string {
 	baseName := strings.TrimSpace(displayName)
 	if baseName == "" {
-		if len(files) == 0 {
+		if len(relPaths) == 0 {
 			return ""
 		}
-		relPath := files[0].Filename
-		if len(pathsList) > 0 && pathsList[0] != "" {
-			relPath = pathsList[0]
-		}
-		parts := strings.Split(filepath.ToSlash(relPath), "/")
+		parts := strings.Split(filepath.ToSlash(relPaths[0]), "/")
 		if len(parts) > 1 {
 			baseName = parts[0]
 		}
@@ -115,7 +113,6 @@ func (s *Service) SaveFolder(files []*multipart.FileHeader, pathsList []string, 
 		basePath = parentFolder.Path
 	} else {
 		// No parent folder specified, use the Root folder path
-		fmt.Print(12233)
 		rootFolder, err := s.repository.GetRoot()
 		if err != nil {
 			return fmt.Errorf("could not get root folder: %w", err)
@@ -126,7 +123,14 @@ func (s *Service) SaveFolder(files []*multipart.FileHeader, pathsList []string, 
 	// Track the current parent ID as we traverse the folder structure
 	currentParentID := parentFolderID
 
-	rootNameOverride := s.resolveRootFolderName(files, pathsList, displayName, parentFolderID)
+	relPaths := make([]string, len(files))
+	for i, fileHeader := range files {
+		relPaths[i] = fileHeader.Filename
+		if i < len(pathsList) && pathsList[i] != "" {
+			relPaths[i] = pathsList[i]
+		}
+	}
+	rootNameOverride := s.resolveRootFolderName(relPaths, displayName, parentFolderID)
 
 	// Iterate through each file and its corresponding path
 
@@ -246,10 +250,9 @@ func (s *Service) BuildFolderZipBuffer(folder *model.Folder, basePath string) (*
 
 func (s *Service) addFolderToZip(folder *model.Folder, basePath string, zipWriter *zip.Writer) error {
 	for _, file := range folder.Files {
-		srcFile, err := os.Open(file.Path)
+		srcFile, err := s.openStoredFile(context.Background(), file.Path)
 		if err != nil {
 			logger.Errorf("Failed to open file %s: %v", file.Path, err)
-			srcFile.Close()
 			continue
 		}
 

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/anvitha0403/peershare/model"
@@ -78,6 +79,7 @@ func (s *sqlLiteDb) createTables() error {
         pin TEXT,
         mod_time DATETIME,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        status TEXT NOT NULL DEFAULT 'uploaded',
         FOREIGN KEY(folder_id) REFERENCES folders(id) ON DELETE CASCADE
     );
 	CREATE TABLE IF NOT EXISTS admins(
@@ -88,6 +90,9 @@ func (s *sqlLiteDb) createTables() error {
 	);`
 	_, err := s.db.Exec(query)
 	if err != nil {
+		return err
+	}
+	if err := s.addFileStatusColumnIfMissing(); err != nil {
 		return err
 	}
 	fmt.Println("Tables created or already exist")
@@ -107,9 +112,24 @@ func (s *sqlLiteDb) createTables() error {
 
 func NewSqlLiteDB() (*sqlLiteDb, error) {
 	sqlLiteDb := &sqlLiteDb{}
-	sqlLiteDb.Init()
+	if err := sqlLiteDb.Init(); err != nil {
+		return nil, err
+	}
 	return sqlLiteDb, nil
+}
 
+// addFileStatusColumnIfMissing upgrades databases created before file status tracking existed.
+// Existing rows default to 'uploaded', which matches their prior behaviour.
+func (s *sqlLiteDb) addFileStatusColumnIfMissing() error {
+	var count int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('files') WHERE name = 'status'`).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	_, err := s.db.Exec(`ALTER TABLE files ADD COLUMN status TEXT NOT NULL DEFAULT 'uploaded'`)
+	return err
 }
 
 // folder operations
@@ -262,17 +282,24 @@ func (s *sqlLiteDb) DeleteFolder(folderId uuid.UUID) error {
 		return err
 	}
 
-	pathPrefix := folderPath + string(os.PathSeparator) + "%"
+	pathPrefix := likeEscape(folderPath) + "/%"
+	pathPrefixNative := likeEscape(folderPath) + string(os.PathSeparator) + "%"
 
-	if _, err := tx.Exec("DELETE FROM files WHERE path LIKE ?", pathPrefix); err != nil {
+	if _, err := tx.Exec(`DELETE FROM files WHERE path LIKE ? ESCAPE '!' OR path LIKE ? ESCAPE '!'`, pathPrefix, pathPrefixNative); err != nil {
 		return err
 	}
 
-	if _, err := tx.Exec("DELETE FROM folders WHERE path LIKE ? OR id = ?", pathPrefix, folderId.String()); err != nil {
+	if _, err := tx.Exec(`DELETE FROM folders WHERE path LIKE ? ESCAPE '!' OR path LIKE ? ESCAPE '!' OR id = ?`, pathPrefix, pathPrefixNative, folderId.String()); err != nil {
 		return err
 	}
 
 	return tx.Commit()
+}
+
+// likeEscape escapes LIKE wildcards so folder names containing % or _ match literally.
+func likeEscape(s string) string {
+	r := strings.NewReplacer("!", "!!", "%", "!%", "_", "!_")
+	return r.Replace(s)
 }
 
 // Helper to get subfolders
@@ -302,7 +329,7 @@ func (s *sqlLiteDb) GetSubFolders(parentID uuid.UUID) ([]model.Folder, error) {
 func (s *sqlLiteDb) getFolderFiles(folderID uuid.UUID) ([]model.File, error) {
 	rows, err := s.db.Query(`
         SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at 
-        FROM files WHERE folder_id = ?`, folderID.String())
+        FROM files WHERE folder_id = ? AND status = 'uploaded'`, folderID.String())
 
 	if err != nil {
 		return nil, err
@@ -383,15 +410,58 @@ func (s *sqlLiteDb) CreateFile(file *model.File) error {
 	return tx.Commit()
 }
 
+// CreatePendingFile records a file whose bytes have not been confirmed as uploaded yet.
+// Pending files do not count towards folder size and are hidden from listings.
+func (s *sqlLiteDb) CreatePendingFile(file *model.File) error {
+	var pin interface{}
+	if file.Pin != nil {
+		pin = *file.Pin
+	}
+	_, err := s.db.Exec(`
+		INSERT INTO files (id, folder_id, name, path, size, extension, mimetype, pin, created_at, status)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		file.ID.String(), file.FolderID.String(), file.Name, file.Path, file.Size,
+		file.Extension, file.MIMEType, pin, file.CreatedAt, model.FileStatusPending,
+	)
+	return err
+}
+
+// MarkFileUploaded transitions a pending file to uploaded, recording its actual size and adding it to the folder total.
+func (s *sqlLiteDb) MarkFileUploaded(fileId uuid.UUID, size int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+
+	var folderIDStr string
+	err = tx.QueryRow(`SELECT folder_id FROM files WHERE id = ? AND status = ?`, fileId.String(), model.FileStatusPending).Scan(&folderIDStr)
+	if err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if _, err = tx.Exec(`UPDATE files SET status = ?, size = ? WHERE id = ?`, model.FileStatusUploaded, size, fileId.String()); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	if _, err = tx.Exec(`UPDATE folders SET size = size + ? WHERE id = ?`, size, folderIDStr); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+
+	return tx.Commit()
+}
+
 func (s *sqlLiteDb) GetFile(fileId uuid.UUID) (*model.File, error) {
 	var file model.File
 
 	var pin sql.NullString
 
-	query := `SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at FROM files WHERE id = ?`
+	query := `SELECT id, folder_id, name, path, size, extension, mimetype, pin, status, created_at FROM files WHERE id = ?`
 
 	err := s.db.QueryRow(query, fileId.String()).Scan(
-		&file.ID, &file.FolderID, &file.Name, &file.Path, &file.Size, &file.Extension, &file.MIMEType, &pin, &file.CreatedAt,
+		&file.ID, &file.FolderID, &file.Name, &file.Path, &file.Size, &file.Extension, &file.MIMEType, &pin, &file.Status, &file.CreatedAt,
 	)
 	if err != nil {
 		return nil, err
@@ -412,7 +482,8 @@ func (s *sqlLiteDb) DeleteFile(fileId uuid.UUID) error {
 
 	var folderIDStr string
 	var size int64
-	err = tx.QueryRow(`SELECT folder_id, size FROM files WHERE id = ?`, fileId.String()).Scan(&folderIDStr, &size)
+	var status string
+	err = tx.QueryRow(`SELECT folder_id, size, status FROM files WHERE id = ?`, fileId.String()).Scan(&folderIDStr, &size, &status)
 	if err != nil {
 		_ = tx.Rollback()
 		return err
@@ -424,17 +495,19 @@ func (s *sqlLiteDb) DeleteFile(fileId uuid.UUID) error {
 		return err
 	}
 
-	_, err = tx.Exec(`UPDATE folders SET size = size - ? WHERE id = ?`, size, folderIDStr)
-	if err != nil {
-		_ = tx.Rollback()
-		return err
+	if status == model.FileStatusUploaded {
+		_, err = tx.Exec(`UPDATE folders SET size = size - ? WHERE id = ?`, size, folderIDStr)
+		if err != nil {
+			_ = tx.Rollback()
+			return err
+		}
 	}
 
 	return tx.Commit()
 }
 
 func (s *sqlLiteDb) GetAllFiles() ([]model.File, error) {
-	rows, err := s.db.Query(`SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at FROM files`)
+	rows, err := s.db.Query(`SELECT id, folder_id, name, path, size, extension, mimetype, pin, status, created_at FROM files WHERE status = ?`, model.FileStatusUploaded)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +517,7 @@ func (s *sqlLiteDb) GetAllFiles() ([]model.File, error) {
 	for rows.Next() {
 		var file model.File
 		var pin sql.NullString
-		if err := rows.Scan(&file.ID, &file.FolderID, &file.Name, &file.Path, &file.Size, &file.Extension, &file.MIMEType, &pin, &file.CreatedAt); err != nil {
+		if err := rows.Scan(&file.ID, &file.FolderID, &file.Name, &file.Path, &file.Size, &file.Extension, &file.MIMEType, &pin, &file.Status, &file.CreatedAt); err != nil {
 			return nil, err
 		}
 		if pin.Valid {
@@ -459,7 +532,7 @@ func (s *sqlLiteDb) GetAllFiles() ([]model.File, error) {
 
 func (s *sqlLiteDb) GetRootFolders() ([]model.Folder, error) {
 	rows, err := s.db.Query(`SELECT id, name, path, pin, created_at, size FROM folders WHERE parent_id = ?`, RootFolderID)
-	if err != nil && err!= sql.ErrNoRows {
+	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
@@ -481,9 +554,9 @@ func (s *sqlLiteDb) GetRootFolders() ([]model.Folder, error) {
 
 func (s *sqlLiteDb) GetRootFiles() ([]model.File, error) {
 	rows, err := s.db.Query(`
-        SELECT id, folder_id, name, path, size, extension, mimetype, pin,  created_at 
-        FROM files WHERE folder_id = ?`, RootFolderID)
-	if err != nil && err!= sql.ErrNoRows{
+        SELECT id, folder_id, name, path, size, extension, mimetype, pin, created_at
+        FROM files WHERE folder_id = ? AND status = 'uploaded'`, RootFolderID)
+	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()

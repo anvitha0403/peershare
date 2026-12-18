@@ -1,0 +1,3 @@
+
+created iam user with customer policy ( s3 arn get put delete permission)
+create access key for the given user -cli accesskey generation

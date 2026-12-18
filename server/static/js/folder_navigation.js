@@ -50,7 +50,7 @@
       : `/folder/content/${targetId}${pin ? `?pin=${encodeURIComponent(pin)}` : ""}`;
     const response = await fetch(endpoint);
     if (!response.ok) {
-      throw new Error("Failed to fetch folder contents" + response.text);
+      throw new Error("Failed to fetch folder contents" + response.status);
     }
 
     const data = await response.json();

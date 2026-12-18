@@ -70,6 +70,7 @@ func (h *Handlers) DeleteFolderHandler(w http.ResponseWriter, r *http.Request) {
 	err = h.services.DeleteFolder(folderId)
 	if err != nil {
 		response.ApplicationJsonError(w, http.StatusInternalServerError, fmt.Sprintf("error couldn't delete file:%v", err))
+		return
 	}
 	response.ApplicationJsonError(w, http.StatusOK, fmt.Sprintf("deleted folder:%s", folderIDStr))
 }
@@ -79,6 +80,7 @@ func (h *Handlers) GetRootFilesAndFoldersHandler(w http.ResponseWriter, r *http.
 	if err != nil {
 		logger.Error("Failed to get root folder:%v", err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, "Failed to get root folder")
+		return
 	}
 
 	response.ApplicationJson(w, http.StatusOK, dto.CreateResponseBody(*rootFolder))
