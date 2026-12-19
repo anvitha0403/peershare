@@ -2,9 +2,9 @@ document.getElementById("loginForm").addEventListener("submit", async function(e
   e.preventDefault();
 
   const username = document.getElementById("username").value.trim();
-  const password = document.getElementById("password").value.trim();
+  const password = document.getElementById("password").value;
   const errorMsg = document.getElementById("error");
-  const submitButton = document.querySelector('.login-button');
+  const submitButton = document.querySelector('.submit-btn');
   const buttonText = document.querySelector('.button-text');
   const spinner = document.querySelector('.spinner');
 

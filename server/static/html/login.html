@@ -132,6 +132,18 @@
             display: block;
         }
 
+        .auth-switch {
+            margin: 20px 0 0 0;
+            text-align: center;
+            font-size: 14px;
+            color: #555;
+        }
+
+        .auth-switch a {
+            color: #667eea;
+            font-weight: 600;
+        }
+
         @media (max-width: 480px) {
             .login-card {
                 margin: 20px;
@@ -164,12 +176,13 @@
                     </div>
 
                     <button type="submit" class="submit-btn">
-                        <span>Sign In</span>
+                        <span class="button-text">Sign In</span>
                         <span class="spinner" style="display: none;"><i class="fas fa-spinner fa-spin"></i></span>
                     </button>
                 </form>
 
                 <div id="error" class="error"></div>
+                <p class="auth-switch">No account? <a href="/register">Create one</a></p>
             </div>
         </div>
     </div>

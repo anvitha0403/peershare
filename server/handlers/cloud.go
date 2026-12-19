@@ -45,6 +45,7 @@ func (h *Handlers) ModeHandler(w http.ResponseWriter, r *http.Request) {
 	if h.services.IsCloud() {
 		mode = "cloud"
 	}
+	logger.Debug("mode requested: %s", mode)
 	response.ApplicationJson(w, http.StatusOK, map[string]string{"mode": mode})
 }
 
@@ -52,6 +53,10 @@ func (h *Handlers) ModeHandler(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) PresignUploadHandler(w http.ResponseWriter, r *http.Request) {
 	if !h.services.IsCloud() {
 		response.ApplicationJsonError(w, http.StatusBadRequest, "presigned uploads are only available in cloud mode")
+		return
+	}
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
 		return
 	}
 
@@ -111,14 +116,10 @@ func (h *Handlers) PresignUploadHandler(w http.ResponseWriter, r *http.Request) 
 		req.Files = append(req.Files, services.PresignFile{RelPath: relPath, Size: f.Size, MIMEType: f.ContentType})
 	}
 
-	uploads, err := h.services.PresignUploads(r.Context(), req)
-	if errors.Is(err, services.ErrFileTooLarge) {
-		
-		response.ApplicationJsonError(w, http.StatusRequestEntityTooLarge, err.Error())
-		return
-	}
+	logger.Info("presign requested by owner %s: type=%s files=%d", owner, body.Type, len(req.Files))
+	uploads, err := h.services.PresignUploads(r.Context(), owner, req)
 	if err != nil {
-		logger.Error("presign failed: %v", err)
+		logger.Error("presign failed for owner %s: %v", owner, err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, "could not prepare upload")
 		return
 	}
@@ -127,20 +128,27 @@ func (h *Handlers) PresignUploadHandler(w http.ResponseWriter, r *http.Request) 
 	for _, u := range uploads {
 		out.Files = append(out.Files, presignedFileBody{FileID: u.FileID, UploadURL: u.UploadURL})
 	}
+	logger.Info("presign issued %d upload URL(s) for owner %s", len(out.Files), owner)
 	response.ApplicationJson(w, http.StatusOK, out)
 }
 
 // ConfirmUploadHandler marks a pending file as uploaded once its bytes exist in the store (cloud mode only).
 func (h *Handlers) ConfirmUploadHandler(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
 	fileID, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		response.ApplicationJsonError(w, http.StatusBadRequest, "Invalid UUID format")
 		return
 	}
 
-	err = h.services.ConfirmUpload(r.Context(), fileID)
+	logger.Info("confirm upload requested for file %s by owner %s", fileID, owner)
+	err = h.services.ConfirmUpload(r.Context(), owner, fileID)
 	switch {
 	case err == nil:
+		logger.Info("upload confirmed for file %s", fileID)
 		response.String(w, http.StatusOK, "upload confirmed")
 	case errors.Is(err, services.ErrCloudModeOnly):
 		response.ApplicationJsonError(w, http.StatusBadRequest, err.Error())

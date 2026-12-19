@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/anvitha0403/peershare/dto"
-	"github.com/anvitha0403/peershare/repository"
 	"github.com/anvitha0403/peershare/utils/logger"
 	"github.com/anvitha0403/peershare/utils/path"
 	"github.com/anvitha0403/peershare/utils/response"
@@ -73,6 +72,10 @@ func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
 		response.ApplicationJsonError(w, http.StatusBadRequest, "in cloud mode, use POST /upload/presign and then PUT the bytes to the returned URL")
 		return
 	}
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
 
 	requestBody, basePath, err := h.parseUploadForm(r)
 	if err != nil {
@@ -89,7 +92,7 @@ func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, "No file provided")
 			return
 		}
-		if err := h.handleSingleFile(requestBody, basePath); err != nil {
+		if err := h.handleSingleFile(owner, requestBody, basePath); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprint(w, err.Error())
 			return
@@ -102,7 +105,7 @@ func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, "No files provided")
 			return
 		}
-		if err := h.handleMultipleFiles(requestBody, basePath); err != nil {
+		if err := h.handleMultipleFiles(owner, requestBody, basePath); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprint(w, err.Error())
 			return
@@ -117,10 +120,7 @@ func (h *Handlers) UploadHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		pathsList := r.MultipartForm.Value["paths"]
 
-		if requestBody.ParentFolderID == nil {
-			requestBody.ParentFolderID = &repository.RootFolderID
-		}
-		if err := h.services.SaveFolder(requestBody.FileHeaders, pathsList, requestBody.ParentFolderID, requestBody.Pin, requestBody.DisplayName); err != nil {
+		if err := h.services.SaveFolder(owner, requestBody.FileHeaders, pathsList, requestBody.ParentFolderID, requestBody.Pin, requestBody.DisplayName); err != nil {
 			w.WriteHeader(http.StatusInternalServerError)
 			fmt.Fprintf(w, "Failed to upload folder: %v", err)
 			return
@@ -145,58 +145,46 @@ func uniqueDiskName(original string) string {
 	return fmt.Sprintf("%s-%s%s", base, uuid.New().String(), ext)
 }
 
-func (h *Handlers) handleSingleFile(requestBody dto.UploadRequestBody, basePath string) error {
-	var targetDir string
-	var fileFolderID uuid.UUID
+// uploadTarget resolves the owner's folder that receives an upload. A nil parent means the home folder.
+func (h *Handlers) uploadTarget(owner uuid.UUID, parentID *uuid.UUID) (string, uuid.UUID, error) {
+	if parentID != nil {
+		folder, err := h.services.GetFolder(owner, *parentID)
+		if err != nil {
+			return "", uuid.Nil, fmt.Errorf("folder not found: %w", err)
+		}
+		return folder.Path, folder.ID, nil
+	}
+	home, err := h.services.GetRoot(owner)
+	if err != nil {
+		return "", uuid.Nil, fmt.Errorf("no home folder available for upload: %w", err)
+	}
+	return home.Path, home.ID, nil
+}
 
-	if requestBody.ParentFolderID != nil {
-		folder, err := h.services.GetFolder(*requestBody.ParentFolderID)
-		if err != nil {
-			return fmt.Errorf("folder not found: %w", err)
-		}
-		targetDir = folder.Path
-		fileFolderID = folder.ID
-	} else {
-		rootFolder, err := h.services.GetRoot()
-		if err != nil {
-			return fmt.Errorf("no root folder available for upload: %w", err)
-		}
-		targetDir = rootFolder.Path
-		fileFolderID = rootFolder.ID
+func (h *Handlers) handleSingleFile(owner uuid.UUID, requestBody dto.UploadRequestBody, basePath string) error {
+	targetDir, fileFolderID, err := h.uploadTarget(owner, requestBody.ParentFolderID)
+	if err != nil {
+		return err
 	}
 
 	fileHeader := requestBody.FileHeaders[0]
 	diskPath := filepath.Join(targetDir, uniqueDiskName(fileHeader.Filename))
-	if err := h.services.SaveUploadedFileAndCreateRecord(fileHeader, diskPath, requestBody.Pin, fileFolderID, requestBody.DisplayName); err != nil {
+	if err := h.services.SaveUploadedFileAndCreateRecord(owner, fileHeader, diskPath, requestBody.Pin, fileFolderID, requestBody.DisplayName); err != nil {
 		return fmt.Errorf("save upload: %w", err)
 	}
 	return nil
 }
 
-func (h *Handlers) handleMultipleFiles(requestBody dto.UploadRequestBody, basePath string) error {
-	var targetDir string
-	var fileFolderID uuid.UUID
-
-	if requestBody.ParentFolderID != nil {
-		f, err := h.services.GetFolder(*requestBody.ParentFolderID)
-		if err != nil {
-			return fmt.Errorf("folder not found: %w", err)
-		}
-		targetDir = f.Path
-		fileFolderID = f.ID
-	} else {
-		rootFolder, err := h.services.GetRoot()
-		if err != nil {
-			return fmt.Errorf("no root folder available for upload: %w", err)
-		}
-		targetDir = rootFolder.Path
-		fileFolderID = rootFolder.ID
+func (h *Handlers) handleMultipleFiles(owner uuid.UUID, requestBody dto.UploadRequestBody, basePath string) error {
+	targetDir, fileFolderID, err := h.uploadTarget(owner, requestBody.ParentFolderID)
+	if err != nil {
+		return err
 	}
 
 	for _, fh := range requestBody.FileHeaders {
 		diskPath := filepath.Join(targetDir, uniqueDiskName(fh.Filename))
 
-		if err := h.services.SaveUploadedFileAndCreateRecord(fh, diskPath, requestBody.Pin, fileFolderID, ""); err != nil {
+		if err := h.services.SaveUploadedFileAndCreateRecord(owner, fh, diskPath, requestBody.Pin, fileFolderID, ""); err != nil {
 			logger.Error("failed saving upload for %s: %v", fh.Filename, err)
 			continue
 		}

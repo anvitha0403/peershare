@@ -26,16 +26,16 @@ type Service struct {
 func NewService(repo repository.Repository, store storage.ObjectStore) *Service {
 	return &Service{repository: repo, store: store}
 }
-func (s *Service) GetAllFiles() []model.File {
-	files, err := s.repository.GetAllFiles()
+func (s *Service) GetAllFiles(owner uuid.UUID) []model.File {
+	files, err := s.repository.GetAllFiles(owner)
 	if err != nil {
 		return []model.File{}
 	}
 	return files
 }
 
-func (s *Service) GetFileByID(id uuid.UUID) (*model.File, bool) {
-	file, err := s.repository.GetFile(id)
+func (s *Service) GetFileByID(owner uuid.UUID, id uuid.UUID) (*model.File, bool) {
+	file, err := s.repository.GetFile(owner, id)
 	if err != nil {
 		return nil, false
 	}
@@ -48,6 +48,7 @@ func (s *Service) HasPinCode(file *model.File) bool {
 
 func (s *Service) DeleteFiles(files []model.File) error {
 	for _, file := range files {
+		logger.Info("deleting file %s at %s", file.ID, file.Path)
 		err := os.Remove(file.Path)
 		if err != nil {
 			return err
@@ -55,9 +56,9 @@ func (s *Service) DeleteFiles(files []model.File) error {
 	}
 	return nil
 }
-func (s *Service) DeleteFileFromDB(fileID uuid.UUID) error {
-
-	err := s.repository.DeleteFile(fileID)
+func (s *Service) DeleteFileFromDB(owner uuid.UUID, fileID uuid.UUID) error {
+	logger.Info("deleting file record %s for owner %s", fileID, owner)
+	err := s.repository.DeleteFile(owner, fileID)
 	if err != nil {
 		return err
 	}
@@ -69,25 +70,17 @@ func getMaxUploadSize() int64 {
 
 	return 10 * 1024 * 1024 * 1024
 }
-func (s *Service) GetRootFiles() ([]model.File, error) {
-	files, err := s.repository.GetRootFiles()
-	if err != nil {
-		return nil, fmt.Errorf("error loading root files:%v", err)
-	}
-	return files, nil
-}
-
 
 func (s *Service) SaveUploadedFile(file *multipart.FileHeader, dstPath string) error {
 	return saveMultipartToPath(file, dstPath, getMaxUploadSize())
 }
 
 // SaveFile persists metadata for a file that already exists on disk.
-func (s *Service) SaveFile(filename string, diskPath string, pinCode string, folderID uuid.UUID) error {
-	return s.saveFileMetadata(filename, diskPath, pinCode, folderID, getMaxUploadSize())
+func (s *Service) SaveFile(owner uuid.UUID, filename string, diskPath string, pinCode string, folderID uuid.UUID) error {
+	return s.saveFileMetadata(owner, filename, diskPath, pinCode, folderID, getMaxUploadSize())
 }
 
-func (s *Service) SaveUploadedFileAndCreateRecord(fileHeader *multipart.FileHeader, diskPath string, pinCode string, folderID uuid.UUID, displayName string) error {
+func (s *Service) SaveUploadedFileAndCreateRecord(owner uuid.UUID, fileHeader *multipart.FileHeader, diskPath string, pinCode string, folderID uuid.UUID, displayName string) error {
 	maxSize := getMaxUploadSize()
 
 	if err := saveMultipartToPath(fileHeader, diskPath, maxSize); err != nil {
@@ -102,14 +95,14 @@ func (s *Service) SaveUploadedFileAndCreateRecord(fileHeader *multipart.FileHead
 		}
 	}
 
-	if err := s.saveFileMetadata(finalName, diskPath, pinCode, folderID, maxSize); err != nil {
+	if err := s.saveFileMetadata(owner, finalName, diskPath, pinCode, folderID, maxSize); err != nil {
 		_ = os.Remove(diskPath)
 		return err
 	}
 	return nil
 }
 
-func (s *Service) saveFileMetadata(filename string, diskPath string, pinCode string, folderID uuid.UUID, maxSize int64) error {
+func (s *Service) saveFileMetadata(owner uuid.UUID, filename string, diskPath string, pinCode string, folderID uuid.UUID, maxSize int64) error {
 	info, err := os.Stat(diskPath)
 	if err != nil {
 		_ = os.Remove(diskPath)
@@ -131,6 +124,7 @@ func (s *Service) saveFileMetadata(filename string, diskPath string, pinCode str
 	uploadedFile := model.File{
 		ID:        uuid.New(),
 		FolderID:  folderID,
+		OwnerID:   owner,
 		Name:      filename,
 		Path:      diskPath,
 		Pin:       pinPtr,

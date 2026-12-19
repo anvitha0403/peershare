@@ -1,4 +1,23 @@
 const folderNav = window.FolderNav;
+
+// An expired or missing session makes the API return 401; send the user back to sign in.
+const nativeFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const response = await nativeFetch(input, init);
+  if (response.status === 401) {
+    window.location.href = "/login";
+  }
+  return response;
+};
+
+document.getElementById("logoutBtn")?.addEventListener("click", async () => {
+  try {
+    await nativeFetch("/logout", { method: "POST" });
+  } finally {
+    window.location.href = "/login";
+  }
+});
+
 let currentUploadDescriptor = null;
 let fileInput = null;
 let folderInput = null;
@@ -417,8 +436,10 @@ async function loadFiles(folderId = null, pin = "") {
         event.preventDefault();
         event.stopPropagation();
         const fileId = btn.getAttribute("data-file-id");
+
         if (fileId) {
           const file = (data.files || []).find((item) => item.id === fileId);
+
           await handleFileDownload(fileId, file?.isProtected);
         }
       });
@@ -794,7 +815,13 @@ function buildDownloadLink(id) {
   return `${window.location.origin}/download/${id}`;
 }
 
+// Handle file download
 async function handleFileDownload(fileId, isProtected) {
+  if (!fileId) {
+    showError("Invalid file ID");
+    return;
+  }
+
   try {
     if (isProtected === true) {
       pendingPinAction = { type: "file", id: fileId };
@@ -804,10 +831,10 @@ async function handleFileDownload(fileId, isProtected) {
 
     downloadFile(fileId, "");
   } catch (error) {
-    showToast("Failed to start download", "error");
+    console.error("Error starting download:", error);
+    showError("Failed to process download request");
   }
 }
-
 async function handleFolderDownload(folderId, isProtected) {
   try {
     if (typeof isProtected === "boolean") {
@@ -856,14 +883,14 @@ function downloadFolder(folderId, pin = "") {
 function showPinModal(actionType = "file") {
   if (!pinModal || !pinInput) return;
   updatePinModalCopy(actionType);
-  pinModal.classList.add("show");
+  pinModal.classList.add("active");
   pinInput.focus();
   document.body.style.overflow = "hidden";
 }
 
 function hidePinModal() {
   if (!pinModal || !pinInput) return;
-  pinModal.classList.remove("show");
+  pinModal.classList.remove("active");
   pinInput.value = "";
   pendingPinAction = null;
   document.body.style.overflow = "";

@@ -13,13 +13,15 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
-	"github.com/joho/godotenv"
+	"github.com/anvitha0403/peershare/auth"
 	"github.com/anvitha0403/peershare/handlers"
 	"github.com/anvitha0403/peershare/middlewares"
 	"github.com/anvitha0403/peershare/repository"
 	"github.com/anvitha0403/peershare/services"
 	"github.com/anvitha0403/peershare/storage"
 	"github.com/anvitha0403/peershare/utils/logger"
+	"github.com/anvitha0403/peershare/utils/response"
+	"github.com/joho/godotenv"
 )
 
 // newObjectStore returns the S3 store when PEERSHARE_MODE=cloud, or nil for local disk storage.
@@ -47,7 +49,7 @@ func newObjectStore() (storage.ObjectStore, error) {
 func main() {
 	logger.Init(true, "debug")
 
-err := godotenv.Load()
+	err := godotenv.Load()
 	if err != nil {
 		logger.Fatal("Error loading .env file:%v", err)
 	}
@@ -61,8 +63,21 @@ err := godotenv.Load()
 		logger.Fatal("database setup failed: %v", err)
 	}
 
-	handlers1 := handlers.NewHandlers(services.NewService(db, store))
+	svc := services.NewService(db, store)
+	handlers1 := handlers.NewHandlers(svc)
 	mux := http.NewServeMux()
+
+	// Logged-out API calls get 401 JSON; logged-out page visits go to the login page.
+	requireAPI := func(next http.HandlerFunc) http.HandlerFunc {
+		return auth.Require(svc, func(w http.ResponseWriter, r *http.Request) {
+			response.ApplicationJsonError(w, http.StatusUnauthorized, "not logged in")
+		})(next).ServeHTTP
+	}
+	requirePage := func(next http.HandlerFunc) http.HandlerFunc {
+		return auth.Require(svc, func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/login", http.StatusFound)
+		})(next).ServeHTTP
+	}
 
 	// API routes
 	mux.HandleFunc("/health", handlers.HealthHandler)
@@ -97,27 +112,33 @@ err := godotenv.Load()
 	mux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./static/html/download.html")
 	})
-	// mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) {
-	// 	http.ServeFile(w, r, "./static/html/login.html")
-	// })
-
-	mux.HandleFunc("/dashboard", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./static/html/dashboard.html")
+	mux.HandleFunc("GET /login", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/login.html")
 	})
+	mux.HandleFunc("GET /register", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/register.html")
+	})
+	mux.HandleFunc("POST /login", handlers1.LoginHandler)
+	mux.HandleFunc("POST /api/register", handlers1.RegisterHandler)
+	mux.HandleFunc("POST /logout", handlers1.LogoutHandler)
+
+	mux.HandleFunc("/dashboard", requirePage(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./static/html/dashboard.html")
+	}))
 
 	// 2. Action Handlers
-	mux.HandleFunc("POST /upload", handlers1.UploadHandler)
-	mux.HandleFunc("POST /upload/presign", handlers1.PresignUploadHandler)
-	mux.HandleFunc("POST /upload/confirm/{id}", handlers1.ConfirmUploadHandler)
+	mux.HandleFunc("POST /upload", requireAPI(handlers1.UploadHandler))
+	mux.HandleFunc("POST /upload/presign", requireAPI(handlers1.PresignUploadHandler))
+	mux.HandleFunc("POST /upload/confirm/{id}", requireAPI(handlers1.ConfirmUploadHandler))
 	mux.HandleFunc("GET /api/mode", handlers1.ModeHandler)
 
 	// 3. Path Parameters (Go 1.22+ syntax)
-	mux.HandleFunc("DELETE /delete/file/{id}", (handlers1.DeleteFileHandler))
-	mux.HandleFunc("GET /download/{id}", (handlers1.DownloadFileHandler))
-	mux.HandleFunc("GET /download-folder/{id}", (handlers1.DownloadFolderHandler))
-	mux.HandleFunc("DELETE /delete/folder/{id}", handlers1.DeleteFolderHandler)
-	mux.HandleFunc("GET /rootfilesandfolders", handlers1.GetRootFilesAndFoldersHandler)
-	mux.HandleFunc("GET /folder/content/{id}", handlers1.GetFolderHandler)
+	mux.HandleFunc("DELETE /delete/file/{id}", requireAPI(handlers1.DeleteFileHandler))
+	mux.HandleFunc("GET /download/{id}", requireAPI(handlers1.DownloadFileHandler))
+	mux.HandleFunc("GET /download-folder/{id}", requireAPI(handlers1.DownloadFolderHandler))
+	mux.HandleFunc("DELETE /delete/folder/{id}", requireAPI(handlers1.DeleteFolderHandler))
+	mux.HandleFunc("GET /rootfilesandfolders", requireAPI(handlers1.GetRootFilesAndFoldersHandler))
+	mux.HandleFunc("GET /folder/content/{id}", requireAPI(handlers1.GetFolderHandler))
 
 	// Start server
 	go func() {

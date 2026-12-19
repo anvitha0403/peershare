@@ -13,6 +13,10 @@ import (
 )
 
 func (h *Handlers) DownloadFolderHandler(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
 	folderIDStr := r.PathValue("id")
 	pinCode := r.URL.Query().Get("pin")
 	folderId, err := uuid.Parse(folderIDStr)
@@ -20,9 +24,11 @@ func (h *Handlers) DownloadFolderHandler(w http.ResponseWriter, r *http.Request)
 		response.ApplicationJsonError(w, http.StatusBadRequest, "Invalid UUID format")
 		return
 	}
+	logger.Info("folder download requested for %s by owner %s", folderId, owner)
 
-	folder, err := h.services.GetFolder(folderId)
+	folder, err := h.services.GetFolder(owner, folderId)
 	if err != nil {
+		logger.Warn("folder download: folder %s not found for owner %s: %v", folderId, owner, err)
 		response.ApplicationJsonError(w, http.StatusNotFound, "Folder not found")
 		return
 	}
@@ -41,7 +47,7 @@ func (h *Handlers) DownloadFolderHandler(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Create zip in memory buffer first to ensure it's valid before sending headers
-	zipBuf, err := h.services.BuildFolderZipBuffer(folder, "")
+	zipBuf, err := h.services.BuildFolderZipBuffer(owner, folder, "")
 	if err != nil {
 		logger.Error("Error creating zip: %v", err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, "Failed to create zip file")
@@ -61,14 +67,20 @@ func (h *Handlers) DownloadFolderHandler(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handlers) DeleteFolderHandler(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
 	folderIDStr := r.PathValue("id")
 	folderId, err := uuid.Parse(folderIDStr)
 	if err != nil {
 		response.ApplicationJsonError(w, http.StatusBadRequest, "Invalid UUID format")
 		return
 	}
-	err = h.services.DeleteFolder(folderId)
+	logger.Info("delete folder requested for %s by owner %s", folderId, owner)
+	err = h.services.DeleteFolder(owner, folderId)
 	if err != nil {
+		logger.Error("delete folder %s failed: %v", folderId, err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, fmt.Sprintf("error couldn't delete file:%v", err))
 		return
 	}
@@ -76,7 +88,12 @@ func (h *Handlers) DeleteFolderHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) GetRootFilesAndFoldersHandler(w http.ResponseWriter, r *http.Request) {
-	rootFolder, err := h.services.GetRoot()
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
+	logger.Info("home folder listing requested by owner %s", owner)
+	rootFolder, err := h.services.GetRoot(owner)
 	if err != nil {
 		logger.Error("Failed to get root folder:%v", err)
 		response.ApplicationJsonError(w, http.StatusInternalServerError, "Failed to get root folder")
@@ -87,6 +104,10 @@ func (h *Handlers) GetRootFilesAndFoldersHandler(w http.ResponseWriter, r *http.
 }
 
 func (h *Handlers) GetFolderHandler(w http.ResponseWriter, r *http.Request) {
+	owner, ok := h.ownerOf(w, r)
+	if !ok {
+		return
+	}
 	folderIDStr := r.PathValue("id")
 	pinCode := r.URL.Query().Get("pin")
 	folderId, err := uuid.Parse(folderIDStr)
@@ -94,11 +115,13 @@ func (h *Handlers) GetFolderHandler(w http.ResponseWriter, r *http.Request) {
 		response.ApplicationJsonError(w, http.StatusBadRequest, "Invalid UUID format")
 		return
 	}
-	folderMeta, err := h.services.GetFolder(folderId)
+	folderMeta, err := h.services.GetFolder(owner, folderId)
 	if err != nil {
+		logger.Warn("folder %s not found for owner %s: %v", folderId, owner, err)
 		response.ApplicationJsonError(w, http.StatusNotFound, "Folder not found")
 		return
 	}
+	logger.Info("folder %s listing requested by owner %s", folderId, owner)
 	if folderMeta.Pin != nil && *folderMeta.Pin != "" {
 		if pinCode == "" {
 			response.ApplicationJsonError(w, http.StatusUnauthorized, "PIN code ruired")

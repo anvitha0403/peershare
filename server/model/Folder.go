@@ -8,6 +8,7 @@ import (
 
 type Folder struct {
 	ID        uuid.UUID `json:"id" form:"id"`
+	OwnerID   uuid.UUID `json:"-"`
 	Name      string    `json:"name" form:"name"`
 	Path      string
 	Pin   *string    `json:"pin,omitempty"`

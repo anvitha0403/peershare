@@ -13,6 +13,7 @@ import (
 
 	"github.com/anvitha0403/peershare/model"
 	"github.com/anvitha0403/peershare/storage"
+	"github.com/anvitha0403/peershare/utils/logger"
 	"github.com/google/uuid"
 )
 
@@ -55,13 +56,14 @@ func (s *Service) IsCloud() bool {
 }
 
 // PresignUploads creates pending file records (and any missing folders) and returns a presigned PUT URL for each file, in request order.
-func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]PresignedUpload, error) {
+func (s *Service) PresignUploads(ctx context.Context, owner uuid.UUID, req PresignRequest) ([]PresignedUpload, error) {
 	if !s.IsCloud() {
 		return nil, ErrCloudModeOnly
 	}
 	if len(req.Files) == 0 {
 		return nil, errors.New("no files provided")
 	}
+	logger.Info("presign requested by owner %s: %d file(s), folder=%t, parent=%v", owner, len(req.Files), req.IsFolder, req.ParentID)
 
 	maxSize := getMaxUploadSize()
 	relPaths := make([]string, len(req.Files))
@@ -75,14 +77,14 @@ func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]Pre
 		relPaths[i] = f.RelPath
 	}
 
-	rootID, rootPrefix, err := s.cloudParent(req.ParentID)
+	rootID, rootPrefix, err := s.cloudParent(owner, req.ParentID)
 	if err != nil {
 		return nil, err
 	}
 
 	var rootOverride string
 	if req.IsFolder {
-		rootOverride = s.resolveRootFolderName(relPaths, req.DisplayName, req.ParentID)
+		rootOverride = s.resolveRootFolderName(owner, relPaths, req.DisplayName, rootID)
 	}
 
 	var pinPtr *string
@@ -112,7 +114,7 @@ func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]Pre
 
 		folderID, folderPrefix := rootID, rootPrefix
 		for _, dir := range dirs {
-			folderID, folderPrefix, err = s.ensureCloudFolder(folderID, folderPrefix, dir, pinPtr)
+			folderID, folderPrefix, err = s.ensureCloudFolder(owner, folderID, folderPrefix, dir, pinPtr)
 			if err != nil {
 				return nil, err
 			}
@@ -137,6 +139,7 @@ func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]Pre
 		pending := model.File{
 			ID:        fileID,
 			FolderID:  folderID,
+			OwnerID:   owner,
 			Name:      name,
 			Path:      key,
 			Size:      f.Size,
@@ -149,6 +152,7 @@ func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]Pre
 		if err := s.repository.CreatePendingFile(&pending); err != nil {
 			return nil, fmt.Errorf("could not create pending file: %w", err)
 		}
+		logger.Info("pending file %s created for owner %s (key: %s, size: %d bytes)", fileID, owner, key, f.Size)
 
 		uploadURL, err := s.store.PresignPut(ctx, key, presignUploadTTL)
 		if err != nil {
@@ -157,26 +161,30 @@ func (s *Service) PresignUploads(ctx context.Context, req PresignRequest) ([]Pre
 		results = append(results, PresignedUpload{FileID: fileID, UploadURL: uploadURL})
 	}
 
+	logger.Info("presigned %d upload URL(s) for owner %s", len(results), owner)
 	return results, nil
 }
 
 // ConfirmUpload verifies that a pending file's bytes reached the store and marks it uploaded.
 // Confirming an already uploaded file is a no-op.
-func (s *Service) ConfirmUpload(ctx context.Context, fileID uuid.UUID) error {
+func (s *Service) ConfirmUpload(ctx context.Context, owner uuid.UUID, fileID uuid.UUID) error {
 	if !s.IsCloud() {
 		return ErrCloudModeOnly
 	}
 
-	file, err := s.repository.GetFile(fileID)
+	file, err := s.repository.GetFile(owner, fileID)
 	if err != nil {
+		logger.Warn("confirm upload for %s rejected: %v", fileID, err)
 		return err
 	}
 	if file.Status == model.FileStatusUploaded {
+		logger.Info("file %s already confirmed, nothing to do", fileID)
 		return nil
 	}
 
 	size, err := s.store.Head(ctx, file.Path)
 	if errors.Is(err, storage.ErrObjectNotFound) {
+		logger.Warn("confirm upload for %s: object %s not found in store", fileID, file.Path)
 		return ErrUploadMissing
 	}
 	if err != nil {
@@ -184,12 +192,17 @@ func (s *Service) ConfirmUpload(ctx context.Context, fileID uuid.UUID) error {
 	}
 
 	if size > getMaxUploadSize() {
+		logger.Warn("confirm upload for %s: object is %d bytes, over the limit; deleting", fileID, size)
 		_ = s.store.Delete(ctx, file.Path)
-		_ = s.repository.DeleteFile(fileID)
+		_ = s.repository.DeleteFile(owner, fileID)
 		return ErrFileTooLarge
 	}
 
-	return s.repository.MarkFileUploaded(fileID, size)
+	if err := s.repository.MarkFileUploaded(fileID, size); err != nil {
+		return err
+	}
+	logger.Info("file %s confirmed as uploaded (owner %s, %d bytes)", fileID, owner, size)
+	return nil
 }
 
 // PresignDownloadURL returns a short-lived URL the client can GET directly from the store.
@@ -197,14 +210,17 @@ func (s *Service) PresignDownloadURL(ctx context.Context, file *model.File) (str
 	if !s.IsCloud() {
 		return "", ErrCloudModeOnly
 	}
+	logger.Info("presigning download for file %s (key: %s)", file.ID, file.Path)
 	return s.store.PresignGet(ctx, file.Path, file.Name, presignDownloadTTL)
 }
 
 // RemoveStoredFile deletes a file's bytes from whichever backend is active.
 func (s *Service) RemoveStoredFile(ctx context.Context, file *model.File) error {
 	if s.IsCloud() {
+		logger.Info("deleting object %s from store", file.Path)
 		return s.store.Delete(ctx, file.Path)
 	}
+	logger.Info("deleting local file %s", file.Path)
 	return os.Remove(file.Path)
 }
 
@@ -214,6 +230,7 @@ func (s *Service) removeStoredFolder(ctx context.Context, folder *model.Folder) 
 	if folder.Path == "" {
 		return errors.New("refusing to delete folder with an empty storage prefix")
 	}
+	logger.Info("deleting all objects under prefix %s/", folder.Path)
 	return s.store.DeletePrefix(ctx, folder.Path+"/")
 }
 
@@ -225,17 +242,17 @@ func (s *Service) openStoredFile(ctx context.Context, path string) (io.ReadClose
 	return os.Open(path)
 }
 
-// cloudParent resolves the folder that new uploads go into and the key prefix it maps to.
-// The root folder maps to an empty prefix, so its children sit at the top of the bucket.
-func (s *Service) cloudParent(parentID *uuid.UUID) (uuid.UUID, string, error) {
-	root, err := s.repository.GetRoot()
-	if err != nil {
-		return uuid.Nil, "", fmt.Errorf("could not get root folder: %w", err)
+// cloudParent resolves the folder that new uploads go into and its storage prefix.
+// A nil parent means the owner's home folder, whose prefix is the owner's ID.
+func (s *Service) cloudParent(owner uuid.UUID, parentID *uuid.UUID) (uuid.UUID, string, error) {
+	if parentID == nil || *parentID == owner {
+		home, err := s.repository.GetRoot(owner)
+		if err != nil {
+			return uuid.Nil, "", fmt.Errorf("could not get home folder: %w", err)
+		}
+		return home.ID, home.Path, nil
 	}
-	if parentID == nil || *parentID == root.ID {
-		return root.ID, "", nil
-	}
-	folder, err := s.repository.GetFolder(*parentID)
+	folder, err := s.repository.GetFolder(owner, *parentID)
 	if err != nil {
 		return uuid.Nil, "", fmt.Errorf("parent folder not found: %w", err)
 	}
@@ -243,15 +260,13 @@ func (s *Service) cloudParent(parentID *uuid.UUID) (uuid.UUID, string, error) {
 }
 
 // ensureCloudFolder returns the existing child folder with the given name, creating it when missing.
-func (s *Service) ensureCloudFolder(parentID uuid.UUID, parentPrefix, name string, pin *string) (uuid.UUID, string, error) {
-	if existing, err := s.repository.GetFolderByNameAndParent(name, &parentID); err == nil && existing != nil {
+func (s *Service) ensureCloudFolder(owner uuid.UUID, parentID uuid.UUID, parentPrefix, name string, pin *string) (uuid.UUID, string, error) {
+	if existing, err := s.repository.GetFolderByNameAndParent(owner, name, parentID); err == nil && existing != nil {
+		logger.Debug("reusing existing folder %q (ID: %s, prefix: %s)", name, existing.ID, existing.Path)
 		return existing.ID, existing.Path, nil
 	}
 
-	prefix := name
-	if parentPrefix != "" {
-		prefix = parentPrefix + "/" + name
-	}
+	prefix := parentPrefix + "/" + name
 	folder := model.Folder{
 		ID:        uuid.New(),
 		Name:      name,
@@ -259,20 +274,22 @@ func (s *Service) ensureCloudFolder(parentID uuid.UUID, parentPrefix, name strin
 		ParentID:  &parentID,
 		CreatedAt: time.Now(),
 		Pin:       pin,
+		OwnerID:   owner,
 	}
 	if err := s.repository.CreateFolder(&folder); err != nil {
 		return uuid.Nil, "", fmt.Errorf("could not create folder %q: %w", name, err)
 	}
+	logger.Info("created folder %q (ID: %s, prefix: %s) for owner %s", name, folder.ID, prefix, owner)
 	return folder.ID, prefix, nil
 }
 
 // objectKey places each file under its own UUID directory so identical names in one folder never collide.
 func objectKey(dirPrefix string, fileID uuid.UUID, fileName string) string {
-	base := fileID.String() + "/" + sanitizeKeySegment(fileName)
+	key := fileID.String() + "/" + sanitizeKeySegment(fileName)
 	if dirPrefix == "" {
-		return base
+		return key
 	}
-	return dirPrefix + "/" + base
+	return dirPrefix + "/" + key
 }
 
 func sanitizeKeySegment(name string) string {
